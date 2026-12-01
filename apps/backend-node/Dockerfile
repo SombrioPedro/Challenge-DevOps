@@ -26,10 +26,13 @@ COPY package.json ./
 COPY src ./src
 
 # Nunca rodar como root.
-USER node
+# DEPOIS
+# Nunca rodar como root. 1000 é o UID do usuário "node" da imagem oficial;
+# o número funciona mesmo onde o nome "node" não existe (ex.: Kubernetes com runAsNonRoot).
+USER 1000:1000
 EXPOSE 8080
 
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 \
-  CMD wget -qO- http://localhost:8080/health || exit 1
+  CMD ["wget", "-qO-", "http://localhost:8080/health"]
 
 CMD ["node", "src/server.js"]
