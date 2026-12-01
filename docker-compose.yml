@@ -1,0 +1,21 @@
+# Ambiente local completo: http://localhost:8080
+# O nginx do frontend faz o papel do CloudFront (/api e /health -> backend).
+services:
+  backend:
+    build:
+      context: ./apps/backend-node
+      args:
+        APP_VERSION: dev
+        GIT_COMMIT: local
+    environment:
+      APP_ENV: local
+    ports:
+      - '3000:8080' # acesso direto à API, útil para testar com curl
+
+  frontend:
+    build: ./apps/frontend-react
+    ports:
+      - '8080:8080'
+    depends_on:
+      backend:
+        condition: service_healthy

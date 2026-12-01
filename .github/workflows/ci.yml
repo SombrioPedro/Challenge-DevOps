@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Um novo push no mesmo PR cancela a execução anterior (economiza minutos).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Menor permissão possível por padrão.
+permissions:
+  contents: read
+
+jobs:
+  format:
+    name: Formatação (Prettier)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npx --yes prettier@3 --check .
+
+  backend:
+    name: Backend (lint + testes)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/backend-node
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/backend-node/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+
+  frontend:
+    name: Frontend (lint + testes + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/frontend-react
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/frontend-react/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: apps/frontend-react/dist
+          retention-days: 7
+
+  dockerfiles:
+    name: Lint dos Dockerfiles (hadolint)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        app: [backend-node, frontend-react]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: apps/${{ matrix.app }}/Dockerfile
+
+  integration:
+    name: Integração (docker compose + smoke test)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend, dockerfiles]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Subir o ambiente
+        run: docker compose up -d --build --wait
+      - name: Smoke test pelo mesmo caminho do usuário (nginx -> backend)
+        run: |
+          set -euo pipefail
+          curl -fsS http://localhost:8080/health | tee /dev/stderr | grep -q '"status":"UP"'
+          curl -fsS -X POST http://localhost:8080/api/tasks \
+            -H 'Content-Type: application/json' -d '{"title":"smoke"}' | grep -q '"title":"smoke"'
+          curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
+      - name: Logs em caso de falha
+        if: failure()
+        run: docker compose logs
+      - name: Derrubar o ambiente
+        if: always()
+        run: docker compose down
