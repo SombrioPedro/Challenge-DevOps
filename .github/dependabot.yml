@@ -13,6 +13,11 @@ updates:
     schedule:
       interval: weekly
     groups:
+      # react e react-dom têm que andar juntos (um exige a mesma versão do outro).
+      react:
+        patterns:
+          - 'react'
+          - 'react-dom'
       dev-dependencies:
         dependency-type: development
 
