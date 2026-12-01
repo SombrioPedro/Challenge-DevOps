@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
 
 # ---- Estágio 1: só as dependências de produção ----
-FROM node:22-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 # ---- Estágio 2: imagem final, enxuta ----
-FROM node:22-alpine
+FROM node:26-alpine
 
 # Versão e commit ficam gravados na imagem: a mesma imagem promovida de homolog
 # para prod continua dizendo exatamente o que ela é.
