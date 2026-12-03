@@ -56,7 +56,7 @@ export default function App() {
             onChange={(e) => setTitle(e.target.value)}
             placeholder="O que precisa ser feito?"
           />
-          <button className="btn">Pedro</button>
+          <button className="btn">Adicionar</button>
         </form>
 
         {tasks.length === 0 ? (
