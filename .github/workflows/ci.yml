@@ -34,7 +34,7 @@ jobs:
     # DynamoDB Local ao lado do job: os mesmos testes rodam contra memória e contra o banco.
     services:
       dynamodb:
-        image: amazon/dynamodb-local:latest
+        image: amazon/dynamodb-local:3.3.2
         ports:
           - 8000:8000
     env:
@@ -106,7 +106,7 @@ jobs:
           done
       - name: Scan de segurança da infraestrutura (Trivy)
         run: >-
-          docker run --rm -v "$PWD/infra:/infra" aquasec/trivy:latest
+          docker run --rm -v "$PWD/infra:/infra" aquasec/trivy:0.77.0
           config --exit-code 1 --severity HIGH,CRITICAL /infra
 
   dockerfiles:
