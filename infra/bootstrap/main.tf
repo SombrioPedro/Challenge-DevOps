@@ -26,7 +26,9 @@ provider "aws" {
 data "aws_caller_identity" "current" {}
 
 locals {
-  prefix = "pedros-tasks"
+  prefix  = "pedros-tasks"
+  region  = "us-east-1"
+  account = data.aws_caller_identity.current.account_id
 }
 
 # ---------- State remoto dos ambientes ----------
