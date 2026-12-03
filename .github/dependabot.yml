@@ -5,6 +5,10 @@ updates:
     schedule:
       interval: weekly
     groups:
+      # Os pacotes @aws-sdk/* saem juntos e dependem uns dos outros.
+      aws-sdk:
+        patterns:
+          - '@aws-sdk/*'
       dev-dependencies:
         dependency-type: development
 

@@ -1,5 +1,7 @@
 const express = require('express');
 const cors = require('cors');
+const { createMemoryRepo } = require('./repo/memory');
+const { createDynamoRepo } = require('./repo/dynamo');
 
 // Identidade do que está rodando. APP_VERSION e GIT_COMMIT vêm "gravados" na imagem
 // Docker (build args); APP_ENV é definido em tempo de execução (local, homolog, prod).
@@ -9,39 +11,45 @@ const buildInfo = Object.freeze({
   env: process.env.APP_ENV || 'local',
 });
 
-function createApp() {
+const MAX_TITLE = 200;
+
+// Com TABLE_NAME (AWS ou docker compose) usa o DynamoDB; sem ela, memória (testes, `npm start`).
+function defaultRepo() {
+  const tableName = process.env.TABLE_NAME;
+  return tableName
+    ? createDynamoRepo({ tableName, endpoint: process.env.DYNAMODB_ENDPOINT })
+    : createMemoryRepo();
+}
+
+function createApp({ repo = defaultRepo() } = {}) {
   const app = express();
   app.use(cors());
   app.use(express.json());
-
-  let tasks = [];
-  let nextId = 1;
 
   app.get('/health', (req, res) =>
     res.json({ status: 'UP', service: 'backend-node', ...buildInfo }),
   );
 
-  app.get('/api/tasks', (req, res) => res.json(tasks));
+  app.get('/api/tasks', async (req, res) => res.json(await repo.list()));
 
-  app.post('/api/tasks', (req, res) => {
-    const title = ((req.body && req.body.title) || '').trim();
+  app.post('/api/tasks', async (req, res) => {
+    const raw = req.body?.title;
+    const title = typeof raw === 'string' ? raw.trim() : '';
     if (!title) return res.status(400).json({ error: 'title is required' });
-    const task = { id: nextId++, title, done: false };
-    tasks.push(task);
-    res.status(201).json(task);
+    if (title.length > MAX_TITLE) {
+      return res.status(400).json({ error: `title must have at most ${MAX_TITLE} characters` });
+    }
+    res.status(201).json(await repo.create(title));
   });
 
-  app.patch('/api/tasks/:id', (req, res) => {
-    const task = tasks.find((t) => t.id === Number(req.params.id));
+  app.patch('/api/tasks/:id', async (req, res) => {
+    const task = await repo.toggle(req.params.id);
     if (!task) return res.status(404).json({ error: 'not found' });
-    task.done = !task.done;
     res.json(task);
   });
 
-  app.delete('/api/tasks/:id', (req, res) => {
-    const before = tasks.length;
-    tasks = tasks.filter((t) => t.id !== Number(req.params.id));
-    if (tasks.length === before) return res.status(404).json({ error: 'not found' });
+  app.delete('/api/tasks/:id', async (req, res) => {
+    if (!(await repo.remove(req.params.id))) return res.status(404).json({ error: 'not found' });
     res.status(204).end();
   });
 
