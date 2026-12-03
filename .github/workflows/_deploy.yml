@@ -1,0 +1,116 @@
+name: _deploy (reutilizável)
+
+# Mesmos passos para homolog e prod; só o ambiente muda.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      image_tag:
+        required: true
+        type: string
+
+jobs:
+  deploy:
+    name: Deploy em ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ steps.tf.outputs.url }}
+    env:
+      IMAGE_URI: ${{ vars.ECR_REPOSITORY_URL }}:${{ inputs.image_tag }}
+      TF_DIR: infra/envs/${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false # saídas cruas, para ler com jq
+
+      # Plano salvo em arquivo: aplica exatamente o que foi calculado.
+      - name: Terraform (infraestrutura do ambiente)
+        run: |
+          terraform -chdir="$TF_DIR" init -input=false -backend-config="bucket=${{ vars.TFSTATE_BUCKET }}"
+          terraform -chdir="$TF_DIR" plan -input=false -out=plano -var="image_uri=$IMAGE_URI"
+          terraform -chdir="$TF_DIR" apply -input=false plano
+
+      - name: Ler saídas do Terraform
+        id: tf
+        run: |
+          out() { terraform -chdir="$TF_DIR" output -json app | jq -r ".$1"; }
+          {
+            echo "url=$(out url)"
+            echo "function=$(out lambda_function_name)"
+            echo "alias=$(out lambda_alias)"
+            echo "bucket=$(out web_bucket)"
+            echo "distribution=$(out cloudfront_distribution_id)"
+          } >> "$GITHUB_OUTPUT"
+
+      # Nova versão numerada + alias "live" apontando para ela. A versão anterior fica
+      # guardada para o rollback.
+      - name: Publicar a nova versão da Lambda
+        id: lambda
+        env:
+          FN: ${{ steps.tf.outputs.function }}
+          ALIAS: ${{ steps.tf.outputs.alias }}
+        run: |
+          PREVIOUS=$(aws lambda get-alias --function-name "$FN" --name "$ALIAS" --query FunctionVersion --output text)
+          aws lambda update-function-code --function-name "$FN" --image-uri "$IMAGE_URI" > /dev/null
+          aws lambda wait function-updated --function-name "$FN"
+          VERSION=$(aws lambda publish-version --function-name "$FN" --description "${{ inputs.image_tag }}" --query Version --output text)
+          aws lambda update-alias --function-name "$FN" --name "$ALIAS" --function-version "$VERSION" > /dev/null
+          echo "Lambda $FN: alias $ALIAS foi da versão $PREVIOUS para a $VERSION"
+          echo "previous=$PREVIOUS" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/frontend-react/package-lock.json
+
+      # Arquivos com hash no nome (assets/) ficam em cache por 1 ano; o index.html nunca,
+      # para o navegador sempre pegar a versão nova.
+      - name: Build e publicação do site
+        working-directory: apps/frontend-react
+        env:
+          BUCKET: ${{ steps.tf.outputs.bucket }}
+          DIST: ${{ steps.tf.outputs.distribution }}
+        run: |
+          npm ci
+          npm run build
+          aws s3 sync dist/assets "s3://$BUCKET/assets" --cache-control "public,max-age=31536000,immutable"
+          aws s3 sync dist "s3://$BUCKET" --delete --exclude "assets/*" --cache-control "no-cache"
+          aws cloudfront create-invalidation --distribution-id "$DIST" --paths "/" "/index.html" > /dev/null
+
+      # Testa pelo mesmo caminho do usuário (CloudFront). Se a versão nova não responder,
+      # o alias volta para a versão anterior e o job falha.
+      - name: Smoke test (com rollback automático)
+        env:
+          URL: ${{ steps.tf.outputs.url }}
+          DIST: ${{ steps.tf.outputs.distribution }}
+          FN: ${{ steps.tf.outputs.function }}
+          ALIAS: ${{ steps.tf.outputs.alias }}
+          PREVIOUS: ${{ steps.lambda.outputs.previous }}
+        run: |
+          aws cloudfront wait distribution-deployed --id "$DIST"
+          expected="${{ inputs.image_tag }}"; expected="${expected::7}"
+          for i in $(seq 1 12); do
+            health=$(curl -fsS "$URL/health" || true)
+            tasks=$(curl -fsS -o /dev/null -w '%{http_code}' "$URL/api/tasks" || true)
+            echo "tentativa $i: /health=$health /api/tasks=$tasks"
+            if grep -q '"status":"UP"' <<<"$health" && grep -q "\"commit\":\"$expected\"" <<<"$health" && [ "$tasks" = "200" ]; then
+              echo "No ar: $URL (commit $expected)"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Smoke test falhou. Rollback: alias $ALIAS volta para a versão $PREVIOUS."
+          aws lambda update-alias --function-name "$FN" --name "$ALIAS" --function-version "$PREVIOUS" > /dev/null
+          exit 1
