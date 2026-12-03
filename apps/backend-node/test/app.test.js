@@ -50,3 +50,29 @@ test('rejects empty title', async () => {
   });
   assert.strictEqual(res.status, 400);
 });
+
+test('rejects non-string and too long titles', async () => {
+  const post = (body) =>
+    fetch(`${base}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  assert.strictEqual((await post({ title: 42 })).status, 400);
+  assert.strictEqual((await post({ title: 'x'.repeat(201) })).status, 400);
+});
+
+test('unknown id returns 404 on toggle and delete', async () => {
+  const id = '00000000-0000-0000-0000-000000000000';
+  assert.strictEqual((await fetch(`${base}/api/tasks/${id}`, { method: 'PATCH' })).status, 404);
+  assert.strictEqual((await fetch(`${base}/api/tasks/${id}`, { method: 'DELETE' })).status, 404);
+});
+
+test('list keeps creation order', async () => {
+  const headers = { 'Content-Type': 'application/json' };
+  for (const title of ['primeira', 'segunda']) {
+    await fetch(`${base}/api/tasks`, { method: 'POST', headers, body: JSON.stringify({ title }) });
+  }
+  const titles = (await (await fetch(`${base}/api/tasks`)).json()).map((t) => t.title);
+  assert.ok(titles.indexOf('primeira') < titles.indexOf('segunda'));
+});
