@@ -32,6 +32,14 @@ updates:
     schedule:
       interval: weekly
 
+  - package-ecosystem: terraform
+    directories:
+      - /infra/bootstrap
+      - /infra/envs/homolog
+      - /infra/envs/prod
+    schedule:
+      interval: weekly
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

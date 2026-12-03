@@ -86,6 +86,29 @@ jobs:
           path: apps/frontend-react/dist
           retention-days: 7
 
+  infra:
+    name: Infra (Terraform fmt + validate + Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+      - name: Formatação
+        run: terraform fmt -recursive -check infra
+      - name: Validação (sem credenciais da AWS)
+        run: |
+          for dir in infra/bootstrap infra/envs/homolog infra/envs/prod; do
+            echo "::group::$dir"
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" validate
+            echo "::endgroup::"
+          done
+      - name: Scan de segurança da infraestrutura (Trivy)
+        run: >-
+          docker run --rm -v "$PWD/infra:/infra" aquasec/trivy:latest
+          config --exit-code 1 --severity HIGH,CRITICAL /infra
+
   dockerfiles:
     name: Lint dos Dockerfiles (hadolint)
     runs-on: ubuntu-latest
