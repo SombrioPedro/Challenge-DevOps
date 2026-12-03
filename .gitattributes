@@ -1,0 +1,3 @@
+# Quebra de linha LF em todo o repositório, em qualquer sistema (Windows incluído):
+# evita diffs fantasmas, falha do Prettier e scripts de shell quebrados dentro dos containers.
+* text=auto eol=lf
