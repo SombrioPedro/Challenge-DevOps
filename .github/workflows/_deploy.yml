@@ -38,7 +38,7 @@ jobs:
       - name: Terraform (infraestrutura do ambiente)
         run: |
           terraform -chdir="$TF_DIR" init -input=false -backend-config="bucket=${{ vars.TFSTATE_BUCKET }}"
-          terraform -chdir="$TF_DIR" plan -input=false -out=plano -var="image_uri=$IMAGE_URI"
+          terraform -chdir="$TF_DIR" plan -input=false -out=plano -var="image_uri=$IMAGE_URI" -var="alert_email=${{ vars.ALERT_EMAIL }}"
           terraform -chdir="$TF_DIR" apply -input=false plano
 
       - name: Ler saídas do Terraform

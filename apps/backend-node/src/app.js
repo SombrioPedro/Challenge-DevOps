@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const { createMemoryRepo } = require('./repo/memory');
 const { createDynamoRepo } = require('./repo/dynamo');
+const { metric, requestLogger, errorHandler } = require('./observability');
 
 // Identidade do que está rodando. APP_VERSION e GIT_COMMIT vêm "gravados" na imagem
 // Docker (build args); APP_ENV é definido em tempo de execução (local, homolog, prod).
@@ -23,6 +24,7 @@ function defaultRepo() {
 
 function createApp({ repo = defaultRepo() } = {}) {
   const app = express();
+  app.use(requestLogger);
   app.use(cors());
   app.use(express.json());
 
@@ -39,12 +41,15 @@ function createApp({ repo = defaultRepo() } = {}) {
     if (title.length > MAX_TITLE) {
       return res.status(400).json({ error: `title must have at most ${MAX_TITLE} characters` });
     }
-    res.status(201).json(await repo.create(title));
+    const task = await repo.create(title);
+    metric('TasksCreated');
+    res.status(201).json(task);
   });
 
   app.patch('/api/tasks/:id', async (req, res) => {
     const task = await repo.toggle(req.params.id);
     if (!task) return res.status(404).json({ error: 'not found' });
+    if (task.done) metric('TasksCompleted');
     res.json(task);
   });
 
@@ -52,6 +57,8 @@ function createApp({ repo = defaultRepo() } = {}) {
     if (!(await repo.remove(req.params.id))) return res.status(404).json({ error: 'not found' });
     res.status(204).end();
   });
+
+  app.use(errorHandler);
 
   return app;
 }

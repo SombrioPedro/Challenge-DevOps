@@ -113,4 +113,30 @@ data "aws_iam_policy_document" "github_deploy" {
     actions   = ["cloudfront:*"]
     resources = ["*"]
   }
+
+  # Observabilidade: alarmes, dashboard e tópico de alertas, só com o prefixo do projeto.
+  statement {
+    sid = "AlarmesEDashboard"
+    actions = [
+      "cloudwatch:PutMetricAlarm", "cloudwatch:DeleteAlarms", "cloudwatch:DescribeAlarms",
+      "cloudwatch:TagResource", "cloudwatch:UntagResource", "cloudwatch:ListTagsForResource",
+      "cloudwatch:PutDashboard", "cloudwatch:GetDashboard", "cloudwatch:DeleteDashboards",
+    ]
+    resources = [
+      "arn:aws:cloudwatch:${local.region}:${local.account}:alarm:${local.prefix}-*",
+      "arn:aws:cloudwatch::${local.account}:dashboard/${local.prefix}-*",
+    ]
+  }
+
+  statement {
+    sid       = "AlarmesListar"
+    actions   = ["cloudwatch:DescribeAlarms"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "TopicoDeAlertas"
+    actions   = ["sns:*"]
+    resources = ["arn:aws:sns:${local.region}:${local.account}:${local.prefix}-*"]
+  }
 }
