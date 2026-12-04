@@ -32,10 +32,16 @@ variable "image_uri" {
   type = string
 }
 
+variable "alert_email" {
+  type    = string
+  default = ""
+}
+
 module "app" {
-  source    = "../../modules/app"
-  env       = "prod"
-  image_uri = var.image_uri
+  source      = "../../modules/app"
+  env         = "prod"
+  image_uri   = var.image_uri
+  alert_email = var.alert_email
 }
 
 output "app" {

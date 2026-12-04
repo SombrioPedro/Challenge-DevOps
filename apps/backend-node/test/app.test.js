@@ -1,3 +1,4 @@
+process.env.LOG_LEVEL = 'silent'; // sem logs JSON poluindo a saída dos testes
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const { createApp } = require('../src/app');

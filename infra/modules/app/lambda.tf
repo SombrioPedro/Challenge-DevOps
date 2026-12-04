@@ -30,6 +30,12 @@ data "aws_iam_policy_document" "lambda_dynamodb" {
     ]
     resources = [aws_dynamodb_table.tasks.arn]
   }
+
+  # Envio dos traces ao X-Ray (estas ações não aceitam restrição por recurso).
+  statement {
+    actions   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+    resources = ["*"]
+  }
 }
 
 resource "aws_iam_role_policy" "lambda_dynamodb" {
@@ -55,6 +61,11 @@ resource "aws_lambda_function" "api" {
   memory_size   = 512
   timeout       = 10
   publish       = true # cada mudança vira uma versão numerada (base do rollback)
+
+  # X-Ray: cada invocação vira um trace (tempo de inicialização, execução e erros).
+  tracing_config {
+    mode = "Active"
+  }
 
   environment {
     variables = {

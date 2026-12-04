@@ -23,3 +23,7 @@ output "lambda_alias" {
 output "dynamodb_table" {
   value = aws_dynamodb_table.tasks.name
 }
+
+output "dashboard_url" {
+  value = var.env == "prod" ? "https://us-east-1.console.aws.amazon.com/cloudwatch/home?region=us-east-1#dashboards/dashboard/${local.name}" : null
+}
